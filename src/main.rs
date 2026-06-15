@@ -187,8 +187,10 @@ async fn main() {
         }
     };
 
-    let mu_re = Regex::new(r#"https?://(?:www\.)?multiup\.(?:org|io|eu)/[^\s"'<>\r\n]+"#).unwrap();
-    let mut mu_links: Vec<String> = mu_re.find_iter(&paste_text).map(|m| m.as_str().to_string()).collect();
+    let mu_re = Regex::new(r#"https?://(?:www\.)?multiup\.(?:org|io|eu)/(?:download|en/download|fr/download)/[a-fA-F0-9]+/[^\s"'<>\r\n)}\]]+"#).unwrap();
+    let mut mu_links: Vec<String> = mu_re.find_iter(&paste_text)
+        .map(|m| m.as_str().trim_end_matches(|c: char| c == '.' || c == ',' || c == ';' || c == ')' || c == ']').to_string())
+        .collect();
 
     // Remove duplicates
     let mut seen = std::collections::HashSet::new();
