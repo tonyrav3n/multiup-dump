@@ -220,13 +220,16 @@ async fn main() {
     let all_links = selected_links.join("\n");
     let mut copied = false;
     // 1. Try cross-platform native clipboard (Windows, Mac, Linux Desktop)
-    if let Ok(mut clipboard) = arboard::Clipboard::new() {
-        if clipboard.set_text(all_links.clone()).is_ok() {
-            copied = true;
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Ok(mut clipboard) = arboard::Clipboard::new() {
+            if clipboard.set_text(all_links.clone()).is_ok() {
+                copied = true;
+            }
         }
     }
     
-    // 2. Fallback to Termux API for Android if arboard failed
+    // 2. Fallback to Termux API for Android (or if arboard failed)
     if !copied {
         if Command::new("termux-clipboard-set").arg(&all_links).output().is_ok() {
             copied = true;
