@@ -36,10 +36,25 @@ fn interactive_select(prompt_msg: &str, items: &[String]) -> std::io::Result<Opt
     enable_raw_mode()?;
     execute!(stdout, cursor::Hide)?;
 
+    let mut window_start = 0;
+
     loop {
+        let (cols, rows) = terminal::size().unwrap_or((80, 24));
+        // Leave room for 1 line of prompt, 2 lines of instructions/empty, so -4
+        let window_size = (rows as usize).saturating_sub(4).max(5);
+
+        if cursor_pos < window_start {
+            window_start = cursor_pos;
+        } else if cursor_pos >= window_start + window_size {
+            window_start = cursor_pos - window_size + 1;
+        }
+
         queue!(stdout, terminal::Clear(terminal::ClearType::FromCursorDown))?;
         queue!(stdout, Print(format!("{}\r\n", prompt_msg)))?;
-        for (i, item) in items.iter().enumerate() {
+        
+        let end = (window_start + window_size).min(items.len());
+        for i in window_start..end {
+            let item = &items[i];
             let is_hovered = i == cursor_pos;
             let is_selected = selected[i];
 
@@ -52,17 +67,27 @@ fn interactive_select(prompt_msg: &str, items: &[String]) -> std::io::Result<Opt
                 queue!(stdout, SetForegroundColor(Color::Green))?;
             }
 
-            queue!(stdout, Print(format!("{}{} {}\r\n", prefix, checkbox, item)))?;
+            // Truncate item if it's too long for terminal width
+            let mut display_item = item.clone();
+            let max_len = (cols as usize).saturating_sub(10);
+            if display_item.len() > max_len && max_len > 3 {
+                display_item.truncate(max_len - 3);
+                display_item.push_str("...");
+            }
+
+            queue!(stdout, Print(format!("{}{} {}\r\n", prefix, checkbox, display_item)))?;
             queue!(stdout, ResetColor)?;
         }
         
-        queue!(stdout, Print("\r\n(↑/↓: Move, Space: Toggle, 'a': Select All, 'i': Invert, Enter: Confirm, Esc: Cancel)\r\n"))?;
+        queue!(stdout, Print("\r\n(↑/↓: Move, Space: Toggle, 'a': All, 'i': Invert, Enter: Confirm, Esc: Cancel)\r\n"))?;
         stdout.flush()?;
 
         if let Event::Key(key) = event::read()? {
             match key.code {
                 KeyCode::Up | KeyCode::Char('k') => { if cursor_pos > 0 { cursor_pos -= 1; } }
                 KeyCode::Down | KeyCode::Char('j') => { if cursor_pos < items.len() - 1 { cursor_pos += 1; } }
+                KeyCode::PageUp => { cursor_pos = cursor_pos.saturating_sub(window_size); }
+                KeyCode::PageDown => { cursor_pos = (cursor_pos + window_size).min(items.len() - 1); }
                 KeyCode::Char(' ') => { selected[cursor_pos] = !selected[cursor_pos]; }
                 KeyCode::Char('a') => {
                     let all_selected = selected.iter().all(|&x| x);
@@ -80,7 +105,8 @@ fn interactive_select(prompt_msg: &str, items: &[String]) -> std::io::Result<Opt
             }
         }
 
-        execute!(stdout, cursor::MoveUp((items.len() + 3) as u16))?;
+        let printed_lines = (end - window_start) + 3;
+        execute!(stdout, cursor::MoveUp(printed_lines as u16))?;
     }
 
     execute!(stdout, terminal::Clear(terminal::ClearType::FromCursorDown))?;
@@ -161,6 +187,9 @@ async fn main() {
             "--stdout" => {
                 use_stdout = true;
             }
+            "--dump-raw" => {
+                std::env::set_var("DUMP_RAW", "1");
+            }
             "--help" | "-h" => {
                 usage(prog);
                 process::exit(0);
@@ -186,6 +215,11 @@ async fn main() {
             process::exit(1);
         }
     };
+
+    if std::env::var("DUMP_RAW").is_ok() {
+        println!("{}", paste_text);
+        return;
+    }
 
     let mu_re = Regex::new(r#"https?://(?:www\.)?multiup\.(?:org|io|eu)/(?:download|en/download|fr/download)/[a-fA-F0-9]+/[^\s"'<>\r\n)}\]]+"#).unwrap();
     let mut mu_links: Vec<String> = mu_re.find_iter(&paste_text)
