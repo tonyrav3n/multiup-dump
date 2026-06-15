@@ -1,0 +1,6 @@
+# Build artifacts
+/target/
+**/*.rs.bk
+
+# Cargo lock (optional for binaries, but useful for reproducible builds)
+# Cargo.lock
